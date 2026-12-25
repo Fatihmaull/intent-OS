@@ -1,0 +1,116 @@
+[
+  {
+    "width": 1350,
+    "name": "preview and fault",
+    "status": "pass"
+  },
+  {
+    "width": 1350,
+    "name": "blur cancels preview",
+    "status": "pass"
+  },
+  {
+    "width": 1350,
+    "name": "stream calibration and stimulus escape",
+    "status": "pass"
+  },
+  {
+    "width": 1350,
+    "name": "viewport and runtime",
+    "status": "pass"
+  },
+  {
+    "width": 390,
+    "name": "preview and fault",
+    "status": "pass"
+  },
+  {
+    "width": 390,
+    "name": "blur cancels preview",
+    "status": "pass"
+  },
+  {
+    "width": 390,
+    "name": "stream calibration and stimulus escape",
+    "status": "pass"
+  },
+  {
+    "width": 390,
+    "name": "viewport and runtime",
+    "status": "pass"
+  },
+  {
+    "name": "stimulus automatic termination",
+    "status": "pass"
+  },
+  {
+    "name": "pause survives network recovery",
+    "status": "pass"
+  },
+  {
+    "name": "frame and duration boundaries",
+    "status": "pass"
+  },
+  {
+    "name": "all stimulus exit paths",
+    "status": "pass"
+  },
+  {
+    "name": "repeat and form focus ignore selection",
+    "status": "pass"
+  },
+  {
+    "name": "rendered stimulus frequency at scheduled 60 and 120 Hz",
+    "status": "pass",
+    "frequencies": [
+      {
+        "rate": 60,
+        "channel": 0,
+        "frequency": 10
+      },
+      {
+        "rate": 60,
+        "channel": 1,
+        "frequency": 12
+      },
+      {
+        "rate": 120,
+        "channel": 0,
+        "frequency": 10
+      },
+      {
+        "rate": 120,
+        "channel": 1,
+        "frequency": 12
+      }
+    ]
+  },
+  {
+    "name": "browser feedback latency",
+    "mode": "intent",
+    "n": 100,
+    "p95_ms": 13.599999904632568,
+    "max_ms": 14,
+    "status": "pass"
+  },
+  {
+    "name": "browser feedback latency",
+    "mode": "samples",
+    "n": 100,
+    "p95_ms": 12.799999952316284,
+    "max_ms": 23.700000047683716,
+    "status": "pass"
+  },
+  {
+    "name": "late polling response cannot overwrite newer menu",
+    "status": "pass"
+  },
+  {
+    "name": "two real tabs concurrent confirmation",
+    "status": "pass"
+  },
+  {
+    "name": "stale menu automatically resynchronizes without retry",
+    "status": "pass"
+  }
+]

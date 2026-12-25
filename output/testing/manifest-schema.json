@@ -1,0 +1,87 @@
+{
+  "sessionId": "pilot-1",
+  "workspaceVersion": "006fc2918717ff7ad415cbbb8189d1bd19964699850e3fe03956229ebaf54902",
+  "compareBaseSha": "7ffac636af5566619064c2ffab8bb9a859adc297",
+  "compareBaseRef": "refs/remotes/origin/main",
+  "compareMode": "base",
+  "files": [
+    {
+      "path": "ledger.py",
+      "status": "added",
+      "additions": 5,
+      "deletions": 0,
+      "size": 166,
+      "binary": false,
+      "editable": true,
+      "fileFingerprint": "8d3b13dd44432716a2cb42473227fd6743c9ec69f7014ac7dd2ec02b26c3cf51"
+    },
+    {
+      "path": "test_ledger.py",
+      "status": "added",
+      "additions": 6,
+      "deletions": 0,
+      "size": 172,
+      "binary": false,
+      "editable": true,
+      "fileFingerprint": "98a55ad2755f5885bf274c4304ac5a1b67d066e9ca9cc9ac1cc793009ddb9f4e"
+    }
+  ],
+  "sections": {
+    "uncommitted": [
+      {
+        "path": "ledger.py",
+        "status": "added",
+        "additions": 5,
+        "deletions": 0,
+        "size": 166,
+        "binary": false,
+        "editable": true,
+        "fileFingerprint": "8d3b13dd44432716a2cb42473227fd6743c9ec69f7014ac7dd2ec02b26c3cf51"
+      },
+      {
+        "path": "test_ledger.py",
+        "status": "added",
+        "additions": 6,
+        "deletions": 0,
+        "size": 172,
+        "binary": false,
+        "editable": true,
+        "fileFingerprint": "98a55ad2755f5885bf274c4304ac5a1b67d066e9ca9cc9ac1cc793009ddb9f4e"
+      }
+    ],
+    "staged": [],
+    "unstaged": [],
+    "untracked": [
+      {
+        "path": "ledger.py",
+        "status": "added",
+        "additions": 5,
+        "deletions": 0,
+        "size": 166,
+        "binary": false,
+        "editable": true,
+        "fileFingerprint": "8d3b13dd44432716a2cb42473227fd6743c9ec69f7014ac7dd2ec02b26c3cf51"
+      },
+      {
+        "path": "test_ledger.py",
+        "status": "added",
+        "additions": 6,
+        "deletions": 0,
+        "size": 172,
+        "binary": false,
+        "editable": true,
+        "fileFingerprint": "98a55ad2755f5885bf274c4304ac5a1b67d066e9ca9cc9ac1cc793009ddb9f4e"
+      }
+    ],
+    "committed": []
+  },
+  "summary": {
+    "files": 2,
+    "additions": 11,
+    "deletions": 0
+  },
+  "truncated": false,
+  "stale": false,
+  "refreshing": false,
+  "degraded": false
+}

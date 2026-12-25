@@ -1,0 +1,33 @@
+[
+  {
+    "kind": "activity",
+    "id": "f19cd4dc-5ece-4736-9c90-38766046f42c",
+    "turnId": "ff75d0ec-e52d-4888-a0b8-675cf530e792",
+    "sequence": 2,
+    "revision": 1,
+    "activityKind": "approval",
+    "status": "resolved",
+    "summary": "Baca ledger.py",
+    "detail": {
+      "decision": "allow",
+      "decisions": [
+        {
+          "id": "allow",
+          "kind": "allow_once",
+          "label": "Izinkan sekali"
+        },
+        {
+          "id": "reject",
+          "kind": "reject_once",
+          "label": "Tolak"
+        }
+      ],
+      "protocol": "acp",
+      "subjectKind": "mcp_tool",
+      "toolKind": "read"
+    },
+    "requestId": "acp-request:7993e90925103fbf4cebe21ba7625f982263e3868140fc31a1b2ae77adb6739e:1",
+    "providerItemId": "acp-request:7993e90925103fbf4cebe21ba7625f982263e3868140fc31a1b2ae77adb6739e:1",
+    "createdAt": "2026-12-16T02:18:18Z"
+  }
+]

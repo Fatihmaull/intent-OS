@@ -1,0 +1,12 @@
+[
+  {
+    "block": 2,
+    "elapsed_seconds": 1800.0016781250015,
+    "ticks": 17048,
+    "outcomes": {
+      "abstain": 56,
+      "neutral": 57
+    },
+    "dispatches": 0
+  }
+]

@@ -1,0 +1,109 @@
+[
+  {
+    "scenario": "low-noise",
+    "matrix": {
+      "next": {
+        "next": 10
+      },
+      "select": {
+        "select": 10
+      },
+      "neutral": {
+        "neutral": 10
+      }
+    },
+    "trials": 30
+  },
+  {
+    "scenario": "normal",
+    "matrix": {
+      "next": {
+        "next": 10
+      },
+      "select": {
+        "select": 10
+      },
+      "neutral": {
+        "neutral": 10
+      }
+    },
+    "trials": 30
+  },
+  {
+    "scenario": "double-noise",
+    "matrix": {
+      "next": {
+        "next": 10
+      },
+      "select": {
+        "select": 10
+      },
+      "neutral": {
+        "neutral": 10
+      }
+    },
+    "trials": 30
+  },
+  {
+    "scenario": "drift-minus",
+    "matrix": {
+      "next": {
+        "neutral": 10
+      },
+      "select": {
+        "neutral": 10
+      },
+      "neutral": {
+        "neutral": 10
+      }
+    },
+    "trials": 30
+  },
+  {
+    "scenario": "drift-plus",
+    "matrix": {
+      "next": {
+        "neutral": 10
+      },
+      "select": {
+        "neutral": 10
+      },
+      "neutral": {
+        "neutral": 10
+      }
+    },
+    "trials": 30
+  },
+  {
+    "scenario": "mains-50hz",
+    "matrix": {
+      "next": {
+        "next": 8,
+        "uncertain": 2
+      },
+      "select": {
+        "select": 9,
+        "uncertain": 1
+      },
+      "neutral": {
+        "neutral": 10
+      }
+    },
+    "trials": 30
+  },
+  {
+    "scenario": "weak-channel",
+    "matrix": {
+      "next": {
+        "next": 10
+      },
+      "select": {
+        "select": 10
+      },
+      "neutral": {
+        "neutral": 10
+      }
+    },
+    "trials": 30
+  }
+]

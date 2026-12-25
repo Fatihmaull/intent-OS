@@ -1,0 +1,20 @@
+[
+  {
+    "block": 1,
+    "elapsed_seconds": 1800.0028235418722,
+    "ticks": 16934,
+    "outcomes": {
+      "neutral": 1
+    },
+    "dispatches": 0
+  },
+  {
+    "block": 2,
+    "elapsed_seconds": 1800.0811247921083,
+    "ticks": 16915,
+    "outcomes": {
+      "neutral": 1
+    },
+    "dispatches": 0
+  }
+]

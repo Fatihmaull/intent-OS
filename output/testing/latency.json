@@ -1,0 +1,18 @@
+[
+  {
+    "source": "intent",
+    "n": 100,
+    "p50_ms": 0.04479195922613144,
+    "p95_ms": 0.1275839749723673,
+    "max_ms": 0.3420831635594368,
+    "scope": "local controller, no browser or AO"
+  },
+  {
+    "source": "samples",
+    "n": 100,
+    "p50_ms": 1.1326668318361044,
+    "p95_ms": 1.8984160851687193,
+    "max_ms": 2.639374928548932,
+    "scope": "local controller, no browser or AO"
+  }
+]

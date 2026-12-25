@@ -1,0 +1,14 @@
+[
+  {
+    "task": "success",
+    "status": "pass",
+    "tests": "test_different_ids_with_same_amount_both_count (test_ledger.TestTotal.test_different_ids_with_same_amount_both_count) ... ok\ntest_repeated_id_counts_only_first_amount (test_ledger.TestTotal.test_repeated_id_counts_only_first_amount) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK\n",
+    "files": "?? ledger.py\n?? test_ledger.py\n"
+  },
+  {
+    "task": "stop",
+    "status": "pass",
+    "seconds": 0.021435749949887395,
+    "companion": "running"
+  }
+]

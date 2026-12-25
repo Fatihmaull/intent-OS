@@ -1,0 +1,48 @@
+[
+  {
+    "cpu_percent": 34.7,
+    "rss_kib": 772912,
+    "processes": 13,
+    "completed": 0,
+    "tabs": 1,
+    "phase": "intent",
+    "workers": 1,
+    "n": 100,
+    "p95_ms": 16.09999990463257,
+    "max_ms": 31.700000047683716,
+    "status": "pass"
+  },
+  {
+    "cpu_percent": 20.5,
+    "rss_kib": 726848,
+    "processes": 13,
+    "completed": 0,
+    "tabs": 1,
+    "workers": 1,
+    "phase": "stream and stimulus",
+    "status": "measured"
+  },
+  {
+    "cpu_percent": 33.300000000000004,
+    "rss_kib": 964928,
+    "processes": 15,
+    "completed": 0,
+    "tabs": 2,
+    "phase": "intent",
+    "workers": 1,
+    "n": 100,
+    "p95_ms": 26.59999990463257,
+    "max_ms": 71.5,
+    "status": "pass"
+  },
+  {
+    "cpu_percent": 15.799999999999999,
+    "rss_kib": 1007248,
+    "processes": 15,
+    "completed": 0,
+    "tabs": 2,
+    "workers": 1,
+    "phase": "stream and stimulus",
+    "status": "measured"
+  }
+]

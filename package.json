@@ -1,0 +1,11 @@
+{
+  "name": "brainmaxxing-pilot-tests",
+  "private": true,
+  "scripts": {
+    "test:browser": "node output/testing/browser.cjs",
+    "test:workflow": "node output/testing/browser-flow.cjs",
+    "test:stream": "node output/testing/browser-stream.cjs",
+    "test:load": "node output/testing/browser-load.cjs"
+  },
+  "devDependencies": { "playwright": "1.66.0" }
+}

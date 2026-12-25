@@ -1,0 +1,32 @@
+[
+  {
+    "cpu_percent": 0.5,
+    "rss_kib": 95568,
+    "processes": 4,
+    "workers": 1,
+    "n": 100,
+    "p95_ms": 22.799999952316284,
+    "max_ms": 37.200000047683716,
+    "status": "pass"
+  },
+  {
+    "cpu_percent": 0.6,
+    "rss_kib": 115984,
+    "processes": 6,
+    "workers": 2,
+    "n": 100,
+    "p95_ms": 23.200000047683716,
+    "max_ms": 54,
+    "status": "pass"
+  },
+  {
+    "cpu_percent": 0.8,
+    "rss_kib": 176048,
+    "processes": 10,
+    "workers": 4,
+    "n": 100,
+    "p95_ms": 21.799999952316284,
+    "max_ms": 78.40000009536743,
+    "status": "pass"
+  }
+]

@@ -1,0 +1,6 @@
+.brainhub/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+
+node_modules/

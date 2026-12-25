@@ -1,0 +1,22 @@
+[
+  {
+    "mode": "intent",
+    "counts": {
+      "next": 19,
+      "select": 34,
+      "neutral": 53
+    },
+    "seconds": 0.007281291065737605,
+    "scope": "local controller, no external agent delay"
+  },
+  {
+    "mode": "samples",
+    "counts": {
+      "next": 19,
+      "select": 34,
+      "neutral": 53
+    },
+    "seconds": 0.12040966586209834,
+    "scope": "local controller, no external agent delay"
+  }
+]

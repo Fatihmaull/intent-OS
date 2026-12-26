@@ -11,12 +11,19 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from .ao import AO, AOError
+from .ao import AO, AOError, ResultUnavailable
 from .control import BRIEF, REVISION, selected
 
 
-def await_value(read, matches, label):
-    deadline = time.monotonic() + 15
+RESULT_WAIT = 15
+
+
+class NotReady(TimeoutError):
+    """AO kept answering without the expected value, unlike a lost connection."""
+
+
+def await_value(read, matches, label, seconds=15):
+    deadline = time.monotonic() + seconds
     last = None
     while time.monotonic() < deadline:
         try:
@@ -26,7 +33,7 @@ def await_value(read, matches, label):
         except (AOError, ValueError) as error:
             last = str(error)
         time.sleep(0.15)
-    raise TimeoutError(f"{label}: {str(last)[-1200:]}")
+    raise NotReady(f"{label}: {str(last)[-1200:]}")
 
 
 class Lab:
@@ -62,17 +69,20 @@ class Lab:
         if "\n".join(patches) != session["ao_diff"]:
             raise ValueError("Versi patch berubah. Review dibatalkan.")
 
-    def read_result(self, current):
+    def read_result(self, current, retry=False):
         expected = "test_distinct_ids" if current["revision"] == 2 else "test_repeated_id"
-        version, patches = await_value(
-            lambda: self.ao.workspace(current["worker"]),
-            lambda result: expected in "\n".join(result[1]),
-            "Diff worktree",
-        )
+        try:
+            version, patches = await_value(
+                lambda: self.ao.workspace(current["worker"]),
+                lambda result: expected in "\n".join(result[1]),
+                "Diff worktree",
+                1 if retry else RESULT_WAIT,
+            )
+            report = (self.root / current["marker"]).with_suffix(".result").read_text()
+        except (NotReady, FileNotFoundError) as error:
+            raise ResultUnavailable(str(error)) from error
         current.update(
-            workspace_version=version,
-            ao_diff="\n".join(patches),
-            test_result=(self.root / current["marker"]).with_suffix(".result").read_text(),
+            workspace_version=version, ao_diff="\n".join(patches), test_result=report
         )
 
     def run(self, action, before, after, event_id):

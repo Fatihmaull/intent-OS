@@ -4,12 +4,14 @@ import argparse
 import hmac
 import json
 import secrets
+import signal
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .ao_lab import laboratory
 from .control import Conflict, Hub
+from .decoders import make_decoder
 from .sync import EventSync
 
 STATIC = Path(__file__).with_name("static")
@@ -60,7 +62,9 @@ class Handler(BaseHTTPRequestHandler):
         if (
             not self.local_host()
             or self.headers.get("Origin") != "http://" + self.headers["Host"]
-            or not hmac.compare_digest(self.headers.get("X-Hub-Token", ""), self.server.token)
+            or not hmac.compare_digest(
+                self.headers.get("X-Hub-Token", "").encode(), self.server.token.encode()
+            )
         ):
             return self.send(403, {"error": "Asal atau token sesi tidak cocok."})
         if self.path not in ("/api/input", "/api/reconnect", "/api/stream", "/api/calibrate"):
@@ -83,6 +87,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, state)
         except Conflict as error:
             self.send(409, {"error": str(error)})
+        except RuntimeError as error:
+            self.send(503, {"error": str(error)})
         except (KeyError, TypeError, ValueError, AttributeError):
             self.send(400, {"error": "Format event tidak valid."})
 
@@ -105,20 +111,63 @@ def main():
     parser.add_argument(
         "--codex", action="store_true", help="Aktifkan delegasi Codex melalui login CLI lokal."
     )
+    parser.add_argument(
+        "--decoder",
+        choices=("cca", "universal-brain"),
+        default="cca",
+        help="Backend decoder EEG (default: cca).",
+    )
+    parser.add_argument(
+        "--ubm-model",
+        default="tiny",
+        help="Ukuran model atau path checkpoint untuk decoder universal-brain (default: tiny).",
+    )
+    parser.add_argument(
+        "--ubm-channels",
+        default="O1,O2",
+        help="Dua nama kanal EEG 10-20 dipisahkan koma untuk universal-brain (default: O1,O2).",
+    )
+    parser.add_argument(
+        "--ubm-device",
+        choices=("auto", "cpu", "mps"),
+        default="auto",
+        help="Perangkat PyTorch untuk universal-brain (default: auto).",
+    )
     args = parser.parse_args()
     if args.codex and not args.ao_lab:
         parser.error("--codex memerlukan --ao-lab")
+    channels = tuple(ch.strip() for ch in args.ubm_channels.split(",") if ch.strip())
+    try:
+        decoder = make_decoder(
+            args.decoder,
+            model=args.ubm_model,
+            channels=channels,
+            device=args.ubm_device,
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    # Closing the terminal or kill must clean up like Ctrl+C, or the AO daemon keeps running.
+    for name in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(name) == signal.SIG_DFL:
+            signal.signal(name, signal.default_int_handler)
+    try:
+        decoder.prepare()
+    except (RuntimeError, ValueError, OSError) as error:
+        parser.error(str(error))
     context = laboratory(args.ao_lab.resolve(), codex=args.codex) if args.ao_lab else nullcontext()
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server, context as lab:
         database = lab.root / "lab.sqlite3" if lab else args.db or Path(".brainhub/lab.sqlite3")
         database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        server.hub = Hub(database, lab=lab)
+        server.hub = Hub(database, lab=lab, decoder=decoder)
         sync = EventSync(server.hub) if lab else None
         server.token = secrets.token_urlsafe(32)
         mode = "AO + ACP tiruan" if lab else "simulasi lokal"
         if args.codex:
             mode += " + Codex CLI"
-        print(f"Brainmaxxing · http://127.0.0.1:{server.server_port} · {mode}", flush=True)
+        print(
+            f"Brainmaxxing · http://127.0.0.1:{server.server_port} · {mode} · {decoder.label}",
+            flush=True,
+        )
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -126,8 +175,7 @@ def main():
         finally:
             if sync:
                 sync.close()
-            with server.hub.lock:
-                server.hub.db.close()
+            server.hub.close()
 
 
 if __name__ == "__main__":

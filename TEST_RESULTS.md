@@ -71,3 +71,84 @@ Lihat [DOD_SOFTWARE.md](DOD_SOFTWARE.md) untuk hasil terkini. Bagian terdahulu p
 - Seluruh variasi 71 skenario belum dieksekusi. Hasil ini membuktikan jalur penerimaan pilot yang tercatat, bukan seluruh kombinasi gangguan, provider atau kondisi perangkat.
 
 Regresi browser terakhir lulus 14 pemeriksaan. Perbaikan tambahan menjaga jeda baca ketika event jaringan online terjadi. Pengujian deterministik pada frame 35/36/120/121 ms dan durasi 14.999/15.000 ms lulus. Perubahan ini tidak menjalankan pilot Codex tambahan.
+
+## Antrean dan beban (P02), 26 Desember 2026
+
+Pengukuran memakai daemon AO tiruan melalui HTTP dan SSE lokal, dengan jeda 20 ms per pembacaan. Biner AO asli belum tersedia saat pengukuran ini. Tes integrasi AO dijalankan sesudahnya, lihat bagian terakhir.
+
+| Pemeriksaan | Sebelum | Sesudah |
+|---|---|---|
+| Membaca status saat perintah AO berjalan | 2.802 ms (perintah 3 detik) | 0,2 ms (perintah 2 detik) |
+| 200 event, 4 sesi aktif dan 12 selesai: waktu mengejar | 79,4 detik | 1,5 detik |
+| Skenario yang sama: jumlah pembacaan AO | 3.200 | 56 |
+| Skenario yang sama: jendela stream terbuang | 67 dari 68 | 0 dari 15 |
+| Ukuran respons, 12 sesi dengan diff 200 KiB | 2.405 KiB | 5 KiB |
+
+Penyebabnya adalah kunci Hub yang ditahan selama I/O AO, satu sinkronisasi penuh per event, dan diff semua sesi pada setiap respons. Tes regresi ada di [test_contention.py](tests/test_contention.py). Hub tetap menjalankan satu perintah AO pada satu waktu. Selama perintah berjalan, input lain ditahan, termasuk Stop untuk sesi lain.
+
+## Cacat yang ditemukan dan diperbaiki, 26 Desember 2026
+
+Setiap cacat dibuktikan dengan tes yang gagal sebelum perbaikan. Tes ada di [test_flaws.py](tests/test_flaws.py). Suite lokal menjalankan 95 tes, 86 lulus dan 9 dilewati (8 tes AO dan 1 tes runner browser). Kesembilan tes itu kemudian dijalankan terpisah dan lulus, lihat bagian berikut.
+
+- **Hub terkunci permanen setelah respons hilang.** Bila turn sudah selesai, gagal atau dihentikan sebelum hub memeriksa ulang, pemulihan izin, tolak, Stop dan terima hasil tidak pernah cocok. Status akhir turn sekarang diterima tanpa pengiriman ulang.
+- **Stop dapat tertelan di adaptor ACP.** Baris yang tiba bersamaan tertahan di buffer Python dan tidak terlihat oleh select. Adaptor sekarang membaca stdin tanpa buffer.
+- **Daemon AO tertinggal setelah kill atau terminal ditutup.** SIGTERM dan SIGHUP sekarang menjalankan pembersihan yang sama dengan Ctrl+C.
+- **Token dengan karakter non-ASCII memutus koneksi.** Permintaan sekarang ditolak dengan 403.
+
+## Integrasi dengan AO asli, 26 Desember 2026
+
+Biner `ao`, `ao-chat-host` dan `ao-mcp` v0.15.9 dibangun dari source commit b9504148a7f8 dengan Go 1.27.4, lalu dipasang di `.brainhub/bin`. Delapan tes integrasi AO lulus, dijalankan paralel dalam lima proses. Pengujian memakai agent ACP tiruan tanpa Codex berkuota. SIGTERM pada hub dengan AO asli menghentikan daemon dan menghapus direktori lab. Setelah tes paralel tersisa satu direktori lab kosong berisi `.gemini`, yang dibuat AO saat penutupan. Pengukuran beban pada tabel P02 belum diulang dengan AO asli.
+
+## Decoder Universal Brain dengan model asli, 26 Desember 2026
+
+Model `xtiny` dan `tiny` dijalankan melalui `make ubm-venv` dan `make test-ubm`. Seluruh sinyal sintetis, sehingga hasil ini tidak mengukur akurasi EEG manusia.
+
+- **Kalibrasi hanya mengenal satu fase.** Laporan 24/24 menutupi akurasi 73/120 (`xtiny`) dan 80/120 (`tiny`) pada jendela dengan fase acak, termasuk tertukarnya dua target. Kalibrasi sekarang memakai 40 jendela per kelas dengan fase acak. Hasil sesudahnya 119/120 dan 120/120.
+- **Gangguan 50/60 Hz dan pergeseran lambat** dihapus per jendela sebelum masuk ke model.
+- **Profil terikat pada model dan kanal.** Sebelumnya profil `tiny` diterima oleh `xtiny` dan menghasilkan prediksi salah.
+- **Kalibrasi tidak lagi menahan kunci Hub**, dan model dimuat sebelum server menerima permintaan.
+- P95 satu jendela 4,3 ms (`xtiny`, CPU), 8,8 ms (`tiny`, CPU) dan 11,2 ms (`tiny`, MPS), diukur sebelum penghapusan gangguan ditambahkan.
+- **Batas yang masih terbuka.** Pada gangguan berat (pergeseran 0,3 Hz beramplitudo 3 ditambah 50 Hz), jendela netral menghasilkan pilihan palsu pada `xtiny` (37 dari 40) dan `tiny` (8 dari 40). CCA hanya menjawab ragu, tanpa salah pilih. CCA tetap menjadi decoder default, dan Universal Brain belum layak untuk EEG nyata sebelum dikalibrasi dengan rekaman netral asli.
+
+## Hasil yang tidak terbaca hanya menandai satu sesi, 26 Desember 2026
+
+Sebelumnya diff yang gagal dibaca setelah builder selesai membuat seluruh Hub terputus. Sekarang hanya sesi itu yang berstatus "hasil belum terbaca", dan Sambung ulang mencoba membacanya lagi. Laporan Codex tetap tampil tanpa diff. Koneksi AO yang benar-benar putus tetap menandai Hub offline. Empat tes ada di [test_unreadable_result.py](tests/test_unreadable_result.py). Suite lokal 110 tes lulus dengan 10 dilewati, dan delapan tes AO asli lulus setelah seluruh perubahan ini.
+
+## EEG manusia pertama, satu orang, 26 Desember 2026
+
+Data: `S1.mat` dari [Wang2016](https://zenodo.org/records/14865172) (CC BY 4.0), checksum MD5 cocok. Subjek menatap target berkedip selama 5 detik. Yang diuji adalah 12 percobaan pada 10 dan 12 Hz, serta 180 percobaan saat subjek menatap frekuensi lain. **Satu orang dan 12 percobaan tidak mewakili pengguna lain.**
+
+| Konfigurasi | O1+O2 benar | O1+Oz benar | Salah pilih saat menatap target lain |
+|---|---|---|---|
+| CCA saat ini, tanpa kalibrasi | 0/12 | 3/12 | 1–2% |
+| CCA, ambang personal | 0/12 | 6/12 | 4% |
+| CCA, filter 7–45 Hz dan ambang personal | 3/12 | 11/12 | 4% |
+| Universal Brain `tiny`, kalibrasi sintetis | 6/12, 6 salah | 6/12, 6 salah | 100% |
+| Universal Brain `tiny`, kalibrasi personal | 7/12 | 6/12 | 3% |
+
+- Respons 10 dan 12 Hz terlihat jelas pada spektrum. Kalibrasi sintetis tidak berlaku untuk EEG nyata.
+- Filter 7–45 Hz menaikkan hasil pada keempat pasangan elektroda yang diuji. Dengan sembilan kanal, varian CCA berfilter dengan pembanding frekuensi lain mencapai 12/12.
+- Beberapa konfigurasi dibandingkan pada orang yang sama, sehingga angka terbaik cenderung optimistis.
+- Kondisi diam tanpa kedipan belum teruji. Data hanya memuat jeda 0,5 detik.
+- `Window` menolak nilai ≥8, sedangkan 35% sampel mentah dalam mikrovolt melampauinya. Sinyal perangkat asli perlu diskalakan.
+- Skrip CCA: [human-eeg.py](output/testing/human-eeg.py). Tabel ini diukur sebelum filter dipasang di decoder produk.
+
+## Filter 7–45 Hz di decoder CCA produk, 26 Desember 2026
+
+Setiap jendela dua detik disaring di `decode()` ([signal.py](brainhub/signal.py)), sehingga sampel, kalibrasi dan streaming memakai jalur yang sama. Universal Brain tidak memakai filter ini. Ambang pilihan tetap 0,65 dan selisih minimum tetap 0,18. Batas netral bawaan naik dari 0,30 ke 0,45, karena filter menaikkan skor netral sintetis tertinggi dari 0,22 ke 0,37. Kalibrasi personal belum dipasang.
+
+Data S1 yang sama, ambang bawaan:
+
+| Elektroda | Benar sebelum | Benar sesudah | Salah pilih saat menatap target lain, sebelum | Sesudah |
+|---|---|---|---|---|
+| O1+O2 | 0/12 | 4/12 | 2/180 | 10/180 |
+| O1+Oz | 3/12 | 11/12 | 3/180 | 8/180 |
+| Oz+O2 | 0/12 | 5/12 | 4/180 | 8/180 |
+| Oz+POz | 0/12 | 7/12 | 5/180 | 9/180 |
+
+- Tidak ada target yang tertukar. **Salah pilih saat menatap target lain ikut naik**, menjadi 4–6% per percobaan lima detik.
+- Tetap satu orang dan 12 percobaan. Filter dan pasangan elektroda dipilih pada data yang sama, sehingga angkanya cenderung optimistis.
+- Profil kalibrasi CCA yang dibuat sebelum filter diabaikan. Jalankan Kalibrasi sintetis sekali lagi.
+- Waktu decode sekitar 1,6 ms per jendela.
+- Suite lokal 113 tes lulus pada Python 3.9 dan 3.12 dengan 10 dilewati. Delapan tes AO asli, 11 tes Universal Brain dan 19 pemeriksaan browser lulus.
+- Alur streaming browser lulus pada 1350 px. Pada 390 px alur ini gagal sekali, saat dijalankan bersamaan dengan alur lain: sesi yang seharusnya dihentikan masih berjalan. Pengulangan tersendiri lulus. Penyebabnya belum terbukti. Pada beban yang sama, Stop berhasil 5 dari 5 dengan dan tanpa filter, dan 1.200 stream sintetis terbaca identik pada kedua versi.

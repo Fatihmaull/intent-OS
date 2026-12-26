@@ -5,7 +5,7 @@ import random
 import time
 from collections import deque
 
-from .signal import RATE, SAMPLES, TARGETS, decode, fixture
+from .signal import BAND, RATE, SAMPLES, TARGETS, decode, fixture
 
 
 def calibrate():
@@ -27,6 +27,7 @@ def calibrate():
         "margin": min(gaps) / 2,
         "samples": SAMPLES,
         "rate": RATE,
+        "band": BAND,
         "source": "synthetic",
         "created": time.time(),
     }
@@ -43,7 +44,11 @@ def calibrate():
 
 
 class Window:
-    def __init__(self):
+    def __init__(self, decoder=None):
+        self.decoder = decoder
+        self.reset()
+
+    def reset(self):
         self.rows = deque(maxlen=SAMPLES)
         self.last_time = None
         self.last_candidate = None
@@ -65,7 +70,7 @@ class Window:
             or any(not math.isfinite(v) or abs(v) >= 8 for v in row[1:])
             for i, row in enumerate(rows)
         ):
-            self.__init__()
+            self.reset()
             return "bad"
         self.last_time = timestamp + len(rows) / RATE
         self.rows.extend(rows)
@@ -73,7 +78,10 @@ class Window:
         if self.until_decode > 0:
             return None
         self.until_decode = RATE // 5
-        label, self.scores = decode(list(self.rows), profile)
+        if self.decoder is None:
+            label, self.scores = decode(list(self.rows), profile)
+        else:
+            label, self.scores = self.decoder.decode(list(self.rows), profile)
         if label in ("bad", "uncertain"):
             self.streak = 0
             self.last_candidate = None
@@ -88,13 +96,14 @@ class Window:
 
 
 class Stream:
-    def __init__(self):
+    def __init__(self, decoder=None):
+        self.decoder = decoder
         self.profile = None
         self.rng = random.Random()
         self.offset = 0
         self.last_tick = None
         self.focus = None
-        self.window = Window()
+        self.window = Window(decoder=decoder)
         self.dropped = 0
 
     def tick(self, focus, now):
@@ -105,12 +114,12 @@ class Stream:
         if focus in ("gap", "bad") or too_late or elapsed < 0:
             self.dropped += 1
             self.last_tick = now
-            self.window = Window()
+            self.window = Window(decoder=self.decoder)
             return "bad"
         if focus != self.focus or self.last_tick is None:
             self.focus = focus
             self.last_tick = now
-            self.window = Window()
+            self.window = Window(decoder=self.decoder)
             return None
         count = int(elapsed * RATE)
         if not count:

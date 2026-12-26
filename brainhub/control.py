@@ -1,16 +1,19 @@
 """Transactional two-target controller and deterministic agent-team fixture."""
 
+import copy
 import json
 import sqlite3
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from http.client import HTTPException
 
 from .ao import AOError
+from .decoders import CCADecoder
 from .signal import decode, fixture
 from .stream import Stream, calibrate
-from .sync import NETWORK_ERRORS, recover, refresh
+from .sync import NETWORK_ERRORS, UNREAD, recover, refresh
 
 
 class Conflict(ValueError):
@@ -92,6 +95,8 @@ def options(state):
         actions.append(("ask", "Simulasikan permintaan izin"))
     elif session["status"] == "menunggu izin":
         actions = [("allow", "Izinkan sekali"), ("deny", "Tolak izin"), ("stop", "Stop turn ini")]
+    elif session["status"] == UNREAD:
+        actions = []
     elif session["role"] == "builder" and session["revision"]:
         actions = [("diff", "Baca diff"), ("review", "Kirim ke reviewer")]
         if session["revision"] < len(PATCHES):
@@ -210,10 +215,14 @@ def apply_action(state, key, now):
 
 
 class Hub:
-    def __init__(self, filename, clock=time.time, lab=None):
+    def __init__(self, filename, clock=time.time, lab=None, decoder=None):
         self.lab = lab
+        self.decoder = decoder or CCADecoder()
         self.lock = threading.RLock()
-        self.stream = Stream()
+        # One AO command at a time. It runs without the lock; its journal row is already saved.
+        self.idle = threading.Condition(self.lock)
+        self.inflight = False
+        self.stream = Stream(decoder=self.decoder)
         self.clock = clock
         self.db = sqlite3.connect(filename, check_same_thread=False)
         self.db.executescript("""
@@ -227,9 +236,13 @@ class Hub:
             state = self.read() if first else initial()
             if first:
                 self.disarm(state, "Hub dimulai ulang. Beri netral untuk melanjutkan.")
-            self.stream.profile = state.get("calibration")
+            self.stream.profile = self._matching_profile(state)
             state["codex"] = getattr(lab, "codex", False) is True
             self.save(state)
+
+    def _matching_profile(self, state):
+        profile = state.get("calibration")
+        return profile if self.decoder.accepts(profile) else None
 
     def read(self):
         return json.loads(self.db.execute("SELECT data FROM hub WHERE id=1").fetchone()[0])
@@ -242,9 +255,13 @@ class Hub:
         state.update(pending=None, armed=False, cursor=0, scores={}, note=message)
         state["version"] += 1
 
+    def reset_stream(self, state):
+        self.stream = Stream(decoder=self.decoder)
+        self.stream.profile = self._matching_profile(state)
+
     def fresh(self):
         state = self.read()
-        if state["pending"] and self.clock() >= state["pending"]["expires"]:
+        if state["pending"] and not self.inflight and self.clock() >= state["pending"]["expires"]:
             self.disarm(state, "Pratinjau kedaluwarsa. Pilih ulang.")
             self.save(state)
         return state
@@ -255,60 +272,102 @@ class Hub:
         if state["patch"]:
             patch = session.get("ao_diff") or "\n".join(PATCHES[: session["revision"]])
         public = {k: v for k, v in state.items() if k != "outbox"}
+        # Only the open diff is shown; every session's copy would travel on each 100 ms tick.
+        public["sessions"] = [
+            {k: v for k, v in s.items() if k != "ao_diff"} for s in state["sessions"]
+        ]
         return dict(
             public,
+            calibration=self._matching_profile(state),
+            decoder=self.decoder.metadata(self.stream.profile),
             menu=[{"id": k, "label": v} for k, v in options(state)],
             diff=patch,
             brief=BRIEF,
             ao_lab=self.lab is not None,
+            inflight=self.inflight,
         )
 
     def snapshot(self):
         with self.lock, self.db:
             return self.view(self.fresh())
 
-    def reconcile(self, state):
-        command = state.get("unresolved")
-        if command and state.get("outbox"):
+    def close(self):
+        with self.idle:
+            self.idle.wait_for(lambda: not self.inflight)
+            self.db.close()
+
+    def verify(self, state, full):
+        """Read AO for one state copy. Returns (verified, state, recovered action)."""
+        command, action = state.get("unresolved"), None
+        if command:
+            if not state.get("outbox"):
+                return False, state, None
             action, target = state["outbox"]
             if not recover(self.lab, state, action, target, command):
-                return False
-            target["version"] = state["version"]
-            if "ao_cursor" in state:
-                target["ao_cursor"] = state["ao_cursor"]
-            state.clear()
-            state.update(target)
-            self.db.execute(
-                "UPDATE inputs SET outcome=? WHERE event_id=?", ("recovered:" + action, command)
-            )
-            history(state, "Perintah ditemukan di AO tanpa pengiriman ulang.")
-        if state.get("unresolved"):
-            return False
-        refresh(self.lab, state)
-        return True
+                return False, state, None
+            state = target
+        refresh(self.lab, state, full or bool(command))
+        return True, state, action
+
+    @contextmanager
+    def observed(self, full=True):
+        """Yield (state, verified, changed, recovered, error) under the lock.
+
+        AO is read without the lock. The result is discarded and read again if a
+        command changed the sessions meanwhile, so an old snapshot never wins.
+        """
+
+        def basis(state):
+            return state if state.get("unresolved") else state["sessions"]
+
+        while True:
+            with self.lock:
+                self.idle.wait_for(lambda: not self.inflight)
+                base = self.read()
+            verified, action, error = False, None, None
+            try:
+                verified, result, action = self.verify(
+                    copy.deepcopy(base), full or base.get("offline")
+                )
+            except NETWORK_ERRORS as failure:
+                error = failure
+            with self.lock, self.db:
+                state = self.read()
+                if self.inflight or basis(state) != basis(base):
+                    continue
+                changed = verified and result["sessions"] != state["sessions"]
+                if action:
+                    result["version"] = state["version"]
+                    if "ao_cursor" in state:
+                        result["ao_cursor"] = state["ao_cursor"]
+                    state = result
+                    self.db.execute(
+                        "UPDATE inputs SET outcome=? WHERE event_id=?",
+                        ("recovered:" + action, base["unresolved"]),
+                    )
+                    history(state, "Perintah ditemukan di AO tanpa pengiriman ulang.")
+                elif verified:
+                    state["sessions"] = result["sessions"]
+                yield state, verified, changed, action, error
+                return
 
     def sync(self, cursor, reset=False):
-        with self.lock, self.db:
-            state = self.read()
-            old = json.dumps(state["sessions"])
-            recovered = state.get("unresolved")
-            if self.reconcile(state):
-                if (
-                    old != json.dumps(state["sessions"])
-                    or recovered
-                    or state.get("offline")
-                    or reset
-                ):
-                    self.stream = Stream()
-                    self.stream.profile = state.get("calibration")
-                    self.disarm(state, "Status AO diperbarui. Beri netral untuk melanjutkan.")
-                    state["patch"] = False
-                state["offline"] = False
-                state["ao_cursor"] = cursor
-                self.save(state)
+        with self.observed(full=reset) as (state, verified, changed, recovered, error):
+            if error:
+                raise error
+            if not verified:
+                return
+            if changed or recovered or state.get("offline") or reset:
+                self.reset_stream(state)
+                self.disarm(state, "Status AO diperbarui. Beri netral untuk melanjutkan.")
+                state["patch"] = False
+            state["offline"] = False
+            state["ao_cursor"] = cursor
+            self.save(state)
 
     def disconnected(self):
         with self.lock, self.db:
+            self.idle.wait_for(lambda: not self.inflight)
             state = self.read()
             if not state.get("offline"):
                 self.disarm(state, "Koneksi AO terputus. Menyambungkan ulang…")
@@ -316,33 +375,56 @@ class Hub:
                 self.save(state)
 
     def reconnect(self):
+        message = "Kontrol tersambung. Beri netral untuk mengaktifkan pilihan."
         with self.lock, self.db:
             state = self.read()
-            self.stream = Stream()
-            self.stream.profile = state.get("calibration")
-            self.disarm(state, "Kontrol tersambung. Beri netral untuk mengaktifkan pilihan.")
-            if self.lab:
-                try:
-                    if self.reconcile(state):
-                        state["offline"] = False
-                except NETWORK_ERRORS:
-                    state["offline"] = True
-                    history(state, "Status sesi AO belum dapat diverifikasi.")
+            self.reset_stream(state)
+            if self.inflight:
+                # The command already disarmed the controls and consumed the preview.
+                return self.view(state)
+            # Cancel the preview before any slow AO read.
+            self.disarm(state, message)
+            self.save(state)
+            if not self.lab:
+                return self.view(state)
+        with self.observed() as (state, verified, _, recovered, error):
+            self.reset_stream(state)
+            self.disarm(state, state["note"] if recovered else message)
+            if verified:
+                state["offline"] = False
+            elif error:
+                state["offline"] = True
+                history(state, "Status sesi AO belum dapat diverifikasi.")
             self.save(state)
             return self.view(state)
 
     def calibrate(self):
-        failure = None
+        profile = failure = None
         with self.lock, self.db:
+            self.idle.wait_for(lambda: not self.inflight)
             state = self.read()
-            self.disarm(state, "Kalibrasi sintetis selesai. Beri netral untuk melanjutkan.")
-            self.stream = Stream()
-            self.stream.profile = state.get("calibration")
-            try:
-                state["calibration"] = self.stream.profile = calibrate()
-            except ValueError as error:
-                failure = error
-                state["note"] = "Kalibrasi gagal. Profil sebelumnya dipertahankan. Beri netral sebelum memilih."
+            self.disarm(state, "Kalibrasi sintetis berjalan…")
+            self.reset_stream(state)
+            self.save(state)
+        # A model encodes 144 windows here; the hub stays readable meanwhile.
+        try:
+            if self.decoder.name == "cca":
+                profile = calibrate()
+                profile["backend"] = "cca"
+            else:
+                profile = self.decoder.calibrate()
+        except (ValueError, RuntimeError) as error:
+            failure = error
+        with self.lock, self.db:
+            self.idle.wait_for(lambda: not self.inflight)
+            state = self.read()
+            if failure is None:
+                state["calibration"] = profile
+                message = "Kalibrasi sintetis selesai. Beri netral untuk melanjutkan."
+            else:
+                message = "Kalibrasi gagal. Profil sebelumnya dipertahankan. Beri netral sebelum memilih."
+            self.disarm(state, message)
+            self.reset_stream(state)
             self.save(state)
             result = self.view(state)
         if failure is not None:
@@ -353,16 +435,19 @@ class Hub:
         with self.lock, self.db:
             state = self.fresh()
             if (event["version"], event["session"]) != (state["version"], state["selected"]):
-                self.stream = Stream()
-                self.stream.profile = state.get("calibration")
+                self.reset_stream(state)
                 return self.view(state)
             label = self.stream.tick(event["signal"], time.monotonic())
+            command = None
             if label is None:
                 result = self.view(state)
             else:
-                result = self.consume(event, label, "stream", self.stream.window.scores)
+                result, command = self.decide(event, label, "stream", self.stream.window.scores)
+        if command:
+            result = self.dispatch(*command)
+        with self.lock:
             result["stream"] = self.stream.status()
-            return result
+        return result
 
     def input(self, event):
         event_id = str(uuid.UUID(event["id"]))
@@ -381,22 +466,30 @@ class Hub:
             raise ValueError("Fixture sampel tidak tersedia.")
         scores = {}
         if source == "samples":
-            label, scores = decode(fixture(label, uuid.UUID(event_id).int))
+            sample_rows = fixture(label, uuid.UUID(event_id).int)
+            if self.decoder.name == "cca":
+                label, scores = decode(sample_rows)
+            else:
+                label, scores = self.decoder.decode(sample_rows, self.stream.profile)
         return self.consume(event, label, source, scores)
 
     def consume(self, event, label, source, scores):
+        result, command = self.decide(event, label, source, scores)
+        return self.dispatch(*command) if command else result
+
+    def decide(self, event, label, source, scores):
+        """Apply one input. Returns (view, None), or (None, command) to send to AO."""
         event_id = str(uuid.UUID(event["id"]))
         with self.lock, self.db:
             state = self.fresh()
             if state.get("unresolved") or state.get("offline"):
-                return self.view(state)
+                return self.view(state), None
             if self.db.execute("SELECT 1 FROM inputs WHERE event_id=?", (event_id,)).fetchone():
-                return self.view(state)
+                return self.view(state), None
             if (event["version"], event["session"]) != (state["version"], state["selected"]):
                 raise Conflict("Menu berubah. Muat keadaan terbaru lalu pilih ulang.")
             if source != "stream":
-                self.stream = Stream()
-                self.stream.profile = state.get("calibration")
+                self.reset_stream(state)
             state["scores"] = scores
             outcome = "hold"
             if label == "neutral":
@@ -416,7 +509,7 @@ class Hub:
                     action = state["pending"]["action"] if outcome == "confirm" else outcome
                     apply_action(state, outcome, self.clock())
                     if self.lab and outcome in ("confirm", "advance", "stop", "ask", "diff"):
-                        return self.dispatch(
+                        return None, self.journal(
                             state, event_id, {**event, "source": source}, action, label
                         )
                 if outcome not in ("confirm", "stop", "advance", "ask", "diff"):
@@ -437,9 +530,9 @@ class Hub:
                 ),
             )
             self.save(state)
-            return self.view(state)
+            return self.view(state), None
 
-    def dispatch(self, state, event_id, event, action, label):
+    def journal(self, state, event_id, event, action, label):
         # Persist the command and freeze its original target before network I/O.
         before = self.read()
         self.db.execute(
@@ -458,6 +551,18 @@ class Hub:
         before["outbox"] = [action, json.loads(json.dumps(state))]
         self.save(before)
         self.db.commit()
+        self.inflight = True
+        return state, before, event_id, action
+
+    def dispatch(self, state, before, event_id, action):
+        try:
+            return self.send(state, before, event_id, action)
+        finally:
+            with self.idle:
+                self.inflight = False
+                self.idle.notify_all()
+
+    def send(self, state, before, event_id, action):
         try:
             self.lab.run(action, before, state, event_id)
         except (AOError, HTTPException, OSError, KeyError, ValueError) as error:
@@ -470,6 +575,7 @@ class Hub:
         else:
             outcome = "verified:" + action
             state["version"] += 1
-        self.db.execute("UPDATE inputs SET outcome=? WHERE event_id=?", (outcome, event_id))
-        self.save(state)
-        return self.view(state)
+        with self.lock, self.db:
+            self.db.execute("UPDATE inputs SET outcome=? WHERE event_id=?", (outcome, event_id))
+            self.save(state)
+            return dict(self.view(state), inflight=False)

@@ -1,4 +1,4 @@
-.PHONY: run test test-ao browser workflow stream load idle codex-pilot
+.PHONY: run test test-ao browser workflow stream load idle codex-pilot ubm-venv run-ubm test-ubm
 run:
 	python3 -m brainhub --ao-lab .brainhub/bin/ao
 
@@ -25,3 +25,12 @@ idle:
 
 codex-pilot:
 	python3 output/testing/codex-pilot.py
+
+ubm-venv:
+	uv venv --python 3.12 .venv-ubm && uv pip install --python .venv-ubm/bin/python universal-brain
+
+run-ubm:
+	.venv-ubm/bin/python -m brainhub --decoder universal-brain --ubm-model tiny
+
+test-ubm:
+	BRAINHUB_TEST_UBM=1 .venv-ubm/bin/python -m unittest tests/test_universal_brain.py -v

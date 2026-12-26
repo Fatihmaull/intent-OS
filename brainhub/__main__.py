@@ -79,7 +79,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/reconnect":
                 state = self.server.hub.reconnect()
             elif self.path == "/api/calibrate":
-                state = self.server.hub.calibrate()
+                hub = self.server.hub
+                state = hub.record() if event.get("personal") is True else hub.calibrate()
             elif self.path == "/api/stream":
                 state = self.server.hub.tick(event)
             else:

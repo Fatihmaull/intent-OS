@@ -12,7 +12,7 @@ from http.client import HTTPException
 from .ao import AOError
 from .decoders import CCADecoder
 from .signal import decode, fixture
-from .stream import Stream, calibrate
+from .stream import Recording, Stream, calibrate, personal
 from .sync import NETWORK_ERRORS, UNREAD, recover, refresh
 
 
@@ -398,17 +398,34 @@ class Hub:
             self.save(state)
             return self.view(state)
 
-    def calibrate(self):
+    def record(self):
+        """Start one person's calibration. Any reset of the stream cancels it."""
+        if self.decoder.name != "cca":
+            raise ValueError("Kalibrasi per orang hanya tersedia untuk decoder CCA.")
+        with self.lock, self.db:
+            self.idle.wait_for(lambda: not self.inflight)
+            state = self.read()
+            self.disarm(state, "Kalibrasi per orang dimulai.")
+            self.reset_stream(state)
+            self.stream.recording = Recording()
+            self.save(state)
+            return dict(self.view(state), stream=self.stream.status())
+
+    def calibrate(self, trials=None):
+        """Fit a profile on synthetic windows, or on one person's recorded trials."""
+        kind = "per orang" if trials else "sintetis"
         profile = failure = None
         with self.lock, self.db:
             self.idle.wait_for(lambda: not self.inflight)
             state = self.read()
-            self.disarm(state, "Kalibrasi sintetis berjalan…")
+            self.disarm(state, f"Kalibrasi {kind} berjalan…")
             self.reset_stream(state)
             self.save(state)
         # A model encodes 144 windows here; the hub stays readable meanwhile.
         try:
-            if self.decoder.name == "cca":
+            if trials:
+                profile = personal(trials)
+            elif self.decoder.name == "cca":
                 profile = calibrate()
                 profile["backend"] = "cca"
             else:
@@ -420,14 +437,15 @@ class Hub:
             state = self.read()
             if failure is None:
                 state["calibration"] = profile
-                message = "Kalibrasi sintetis selesai. Beri netral untuk melanjutkan."
+                message = f"Kalibrasi {kind} selesai. Beri netral untuk melanjutkan."
             else:
-                message = "Kalibrasi gagal. Profil sebelumnya dipertahankan. Beri netral sebelum memilih."
+                reason = f"{failure} " if trials else ""
+                message = f"Kalibrasi gagal. {reason}Profil sebelumnya dipertahankan. Beri netral sebelum memilih."
             self.disarm(state, message)
             self.reset_stream(state)
             self.save(state)
             result = self.view(state)
-        if failure is not None:
+        if failure is not None and not trials:
             raise failure
         return result
 
@@ -437,14 +455,21 @@ class Hub:
             if (event["version"], event["session"]) != (state["version"], state["selected"]):
                 self.reset_stream(state)
                 return self.view(state)
-            label = self.stream.tick(event["signal"], time.monotonic())
+            recording, signal = self.stream.recording, event["signal"]
+            if recording and signal != "gap":
+                signal = recording.cue  # The simulated person looks where the cue says.
+            label = self.stream.tick(signal, time.monotonic())
             command = None
-            if label is None:
+            if recording and recording.done:
+                self.stream.recording = None
+            if label is None or recording:
                 result = self.view(state)
             else:
                 result, command = self.decide(event, label, "stream", self.stream.window.scores)
         if command:
             result = self.dispatch(*command)
+        elif recording and recording.done:
+            result = self.calibrate(recording.trials)
         with self.lock:
             result["stream"] = self.stream.status()
         return result

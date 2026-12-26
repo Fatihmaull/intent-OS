@@ -2,10 +2,29 @@
 
 import math
 import random
+import statistics
 import time
 from collections import deque
 
-from .signal import BAND, RATE, SAMPLES, TARGETS, decode, fixture
+from .signal import (
+    BAND,
+    RATE,
+    SAMPLES,
+    TARGETS,
+    bandpass,
+    classify,
+    decode,
+    fixture,
+    moments,
+    weighted,
+)
+
+# One person's calibration: about two minutes, with a rest at neutral between targets.
+ROUND = ("next", "neutral", "select", "neutral")
+ROUNDS = 5
+LEAD = RATE  # The gaze moves to the new cue; not used for fitting.
+HOLD = RATE * 5
+STEP = RATE // 5
 
 
 def calibrate():
@@ -43,6 +62,123 @@ def calibrate():
     return profile
 
 
+def mix(trials):
+    """Channel weights that keep the most target power for this person."""
+    # Larger root of det(P - r T) = 0, with P the power at the watched target and T the total.
+    windows = [(m[1][label], m[0]) for label, ms in trials if label in TARGETS for m in ms]
+    (pa, pb, pc), (ta, tb, tc) = [[sum(v) for v in zip(*side)] for side in zip(*windows)]
+    a, b, c = ta * tc - tb * tb, pa * tc + pc * ta - 2 * pb * tb, pa * pc - pb * pb
+    if a <= 1e-12 * ta * tc:
+        raise ValueError("Kedua kanal berisi sinyal yang sama.")
+    root = (b + math.sqrt(max(0, b * b - 4 * a * c))) / (2 * a)
+    rows = (pa - root * ta, pb - root * tb), (pb - root * tb, pc - root * tc)
+    x, y = max(rows, key=lambda row: math.hypot(*row))
+    length = math.hypot(x, y)
+    return [y / length, -x / length] if length else [1.0, 0.0]
+
+
+def held(scores, target=None):
+    """Highest level that two consecutive windows both reach for the same target."""
+    return max(
+        min(a[k], b[k])
+        for a, b in zip(scores, scores[1:])
+        for k in ([target] if target else TARGETS)
+    )
+
+
+def limits(trials):
+    weights = mix(trials)
+    levels = {"target": [], "neutral": []}
+    for label, ms in trials:
+        scores = [weighted(m, weights) for m in ms]
+        if label in TARGETS:
+            levels["target"].append(held(scores, label))
+        else:
+            levels["neutral"].append(held(scores))
+    rest, typical = max(levels["neutral"]), statistics.median(levels["target"])
+    if typical <= rest:
+        raise ValueError("Sinyal target belum terpisah dari netral.")
+    threshold = (rest + typical) / 2
+    # A neutral limit at the threshold selects more, but one long gaze can then select twice.
+    return {
+        "weights": weights,
+        "threshold": threshold,
+        "idle": (rest + threshold) / 2,
+        "margin": 0.1,
+    }
+
+
+def choice(labels):
+    """What the hub would act on in one trial: an unsure window blocks targets until neutral."""
+    armed = True
+    for a, b in zip(labels, labels[1:]):
+        if a == "uncertain":
+            armed = False
+        elif a == b == "neutral":
+            armed = True
+        elif a == b and armed:
+            return a
+    return "neutral"
+
+
+def personal(recordings):
+    """Fit one person's weights and limits, scored on rounds left out of the fit."""
+    trials = []
+    for label, rows in recordings:
+        starts = range(0, len(rows) - SAMPLES + 1, STEP)
+        windows = [list(zip(*rows[s : s + SAMPLES]))[1:] for s in starts]
+        trials.append((label, [moments([bandpass(c) for c in w]) for w in windows]))
+    profile = limits(trials)
+    size = len(ROUND)
+    counts = {key: {} for key in ("next", "select", "neutral")}
+    correct = 0
+    for start in range(0, len(trials), size):
+        try:
+            fitted = limits(trials[:start] + trials[start + size :])
+        except ValueError:
+            fitted = None
+        for label, ms in trials[start : start + size]:
+            seen = [classify(weighted(m, fitted["weights"]), fitted) for m in ms] if fitted else []
+            result = choice(seen)
+            counts[label][result] = counts[label].get(result, 0) + 1
+            correct += int(label == result)
+    profile.update(
+        backend="cca",
+        samples=SAMPLES,
+        rate=RATE,
+        band=BAND,
+        source="personal",
+        created=time.time(),
+        correct=correct,
+        total=len(trials),
+        matrix=counts,
+    )
+    return profile
+
+
+class Recording:
+    """Labeled trials of one person, kept in memory only."""
+
+    def __init__(self):
+        self.plan = ROUND * ROUNDS
+        self.trials = []
+        self.rows = []
+
+    @property
+    def cue(self):
+        return self.plan[len(self.trials)]
+
+    @property
+    def done(self):
+        return len(self.trials) == len(self.plan)
+
+    def add(self, rows):
+        self.rows.extend(rows)
+        if len(self.rows) >= LEAD + HOLD:
+            self.trials.append((self.cue, self.rows[LEAD : LEAD + HOLD]))
+            self.rows = []
+
+
 class Window:
     def __init__(self, decoder=None):
         self.decoder = decoder
@@ -77,7 +213,7 @@ class Window:
         self.until_decode -= len(rows)
         if self.until_decode > 0:
             return None
-        self.until_decode = RATE // 5
+        self.until_decode = STEP
         if self.decoder is None:
             label, self.scores = decode(list(self.rows), profile)
         else:
@@ -105,6 +241,7 @@ class Stream:
         self.focus = None
         self.window = Window(decoder=decoder)
         self.dropped = 0
+        self.recording = None
 
     def tick(self, focus, now):
         if focus not in ("select", "next", "neutral", "gap", "flat", "bad"):
@@ -115,6 +252,8 @@ class Stream:
             self.dropped += 1
             self.last_tick = now
             self.window = Window(decoder=self.decoder)
+            if self.recording:
+                self.recording.rows = []
             return "bad"
         if focus != self.focus or self.last_tick is None:
             self.focus = focus
@@ -135,6 +274,8 @@ class Stream:
             rows.append((i, *channels) if focus != "flat" else (i, 0, 0))
         start = self.offset / RATE
         self.offset += count
+        if self.recording:
+            self.recording.add(rows)
         return self.window.push(rows, start, self.profile)
 
     def status(self):
@@ -145,5 +286,11 @@ class Stream:
             "scores": self.window.scores,
             "candidate": self.window.emitted,
             "focus": self.focus,
+            "recording": self.recording
+            and {
+                "cue": self.recording.cue,
+                "trial": len(self.recording.trials) + 1,
+                "total": len(self.recording.plan),
+            },
             "trace": [[round(x, 2), round(y, 2)] for _, x, y in list(self.window.rows)[-125:]],
         }

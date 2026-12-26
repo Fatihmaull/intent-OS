@@ -49,3 +49,21 @@ for nm, ch in (("O1+O2",[60,62]),("O1+Oz",[60,61]),("Oz+O2",[61,62]),("Oz+POz",[
                 if fv in names: right += pick == names[fv]; wrong += pick not in (None, names[fv])
                 else: false += pick is not None; neutral += got.count("neutral"); windows += len(got)
         print(f"shipped {nm:7s} {how:22s} right {right:2d}/12 wrong {wrong} | false picks elsewhere {false}/{far.sum()*6} | neutral windows elsewhere {neutral/windows:.0%}", flush=True)
+
+# Per-person calibration as shipped: fit on five blocks, score the sixth with the hub's own rule.
+from brainhub.stream import choice, personal
+rng = np.random.default_rng(3); T = {n: int(np.where(F == f)[0][0]) for f, n in names.items()}; others = np.where(far)[0]
+def trial(ch, t, b): return [(i, *v) for i, v in enumerate(X[ch, 160:1375, t, b].T.tolist())]
+def pick(ch, t, b, profile): r = trial(ch, t, b); return choice([decode(r[s:s+500], profile)[0] for s in range(0, 716, 50)])
+for nm, ch in (("O1+O2",[60,62]),("O1+Oz",[60,61]),("Oz+O2",[61,62]),("Oz+POz",[61,55])):
+    for how in ("default limits", "personal"):
+        right = wrong = false = tested = refused = 0; own = []
+        for b in range(6):
+            rest = rng.choice(others, 10, replace=False); profile = None
+            if how == "personal":
+                rec = [(l, trial(ch, t, c)) for i, c in enumerate(c for c in range(6) if c != b) for l, t in (("next", T["next"]), ("neutral", rest[2*i]), ("select", T["select"]), ("neutral", rest[2*i+1]))]
+                try: profile = personal(rec); own.append(profile["correct"])
+                except ValueError: refused += 1; continue
+            for n, t in T.items(): got = pick(ch, t, b, profile); right += got == n; wrong += got not in (n, "neutral")
+            for t in np.setdiff1d(others, rest): false += pick(ch, t, b, profile) != "neutral"; tested += 1
+        print(f"hub rule {nm:7s} {how:15s} right {right:2d}/{12-2*refused} wrong {wrong} | false picks elsewhere {false}/{tested} | refused {refused}/6 | own check {own}", flush=True)

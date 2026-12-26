@@ -152,3 +152,26 @@ Data S1 yang sama, ambang bawaan:
 - Waktu decode sekitar 1,6 ms per jendela.
 - Suite lokal 113 tes lulus pada Python 3.9 dan 3.12 dengan 10 dilewati. Delapan tes AO asli, 11 tes Universal Brain dan 19 pemeriksaan browser lulus.
 - Alur streaming browser lulus pada 1350 px. Pada 390 px alur ini gagal sekali, saat dijalankan bersamaan dengan alur lain: sesi yang seharusnya dihentikan masih berjalan. Pengulangan tersendiri lulus. Penyebabnya belum terbukti. Pada beban yang sama, Stop berhasil 5 dari 5 dengan dan tanpa filter, dan 1.200 stream sintetis terbaca identik pada kedua versi.
+
+## Kalibrasi per orang di decoder CCA, 26 Desember 2026
+
+Tombol **Kalibrasi per orang** memandu 20 percobaan (5 kali Berikutnya, 5 kali Pilih, 10 kali Netral) selama sekitar dua menit. Dari situ dihitung bobot kedua elektroda, ambang, dan batas netral milik orang itu. Rekaman hanya ada di memori; yang disimpan hanya bobot, ambang, dan ringkasan uji. Esc, pindah jendela, atau Sambung ulang membatalkannya. Percobaan yang terganggu diulang. Bila sinyal target tidak terpisah dari netral, kalibrasi ditolak dan profil lama dipertahankan. Universal Brain belum mendukungnya.
+
+**Koreksi atas dua bagian sebelumnya.** Angka 11/12 dihitung dari decoder saja. Hub mencabut kesiapan begitu ada jendela "ragu", dan jendela itu biasanya muncul saat respons baru naik. Dengan aturan Hub, ambang bawaan hanya menghasilkan 1/12 pada setiap pasangan elektroda.
+
+Data S1 dengan aturan Hub. Kalibrasi memakai lima blok, lalu diuji pada blok keenam yang tidak ikut dilatih. Rata-rata dari kalibrasi yang diterima, dengan empat undian percobaan netral per blok:
+
+| Elektroda | Benar, bawaan | Benar, per orang | Salah pilih saat menatap target lain, bawaan | Per orang | Kalibrasi ditolak |
+|---|---|---|---|---|---|
+| O1+O2 | 1/12 | 5,6/12 | 0% | 5,7% | 9 dari 24 |
+| O1+Oz | 1/12 | 5,5/12 | 0% | 0,2% | 0 dari 24 |
+| Oz+O2 | 1/12 | 4,1/12 | 0% | 4,4% | 8 dari 24 |
+| Oz+POz | 1/12 | 3,5/12 | 0% | 0,9% | 7 dari 24 |
+
+- Tidak ada target yang tertukar. Pada Oz+O2, satu tatapan terbaca sebagai dua pilihan pada 1,5 dari 12 percobaan.
+- Menyesuaikan ambang tanpa bobot elektroda tidak membantu: jumlah benar dan salah pilih naik bersama.
+- Batas netral tepat di ambang menaikkan O1+Oz menjadi 11,2/12 dengan salah pilih 0,4%, tetapi pilihan ganda muncul pada keempat pasangan (0,2 sampai 1,9 dari 12). Karena pilihan kedua dapat mengonfirmasi perintah, batas yang dipasang berada di tengah.
+- Tetap satu orang, 12 percobaan, satu hari. "Netral" di sini berarti menatap frekuensi lain; diam tanpa kedipan belum teruji. Rancangan dipilih pada data yang sama, sehingga angkanya cenderung optimistis.
+- Belum ada headset. Di aplikasi, simulator mengikuti petunjuk secara otomatis, sehingga 20/20 di layar hanya membuktikan alurnya. Kedipan tidak dinyalakan otomatis selama kalibrasi.
+- Suite lokal 123 tes lulus dengan 10 dilewati, termasuk sepuluh tes baru di [test_personal.py](tests/test_personal.py). Tes AO asli, 11 tes Universal Brain, pemeriksaan browser, alur streaming pada 1350 dan 390 px, dan kalibrasi terpandu di Chrome pada 390 px lulus.
+- Skrip: [human-eeg.py](output/testing/human-eeg.py). Skrip ini memakai satu undian per blok, sehingga angkanya berbeda dari tabel.

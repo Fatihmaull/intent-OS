@@ -100,7 +100,7 @@
         </section>
         <div class="right">
           <section class="journal decoder" hidden>
-            <h2>Decoder CCA</h2>
+            <h2 id="decoder-title">Decoder CCA</h2>
             <div id="monitor" hidden>
               <canvas
                 width="480"
@@ -110,13 +110,14 @@
               ></canvas>
               <p id="health"></p>
             </div>
-            <p class="project">2 kanal · 250 Hz · 2 detik</p>
+            <p class="project" id="decoder-meta">2 kanal · 250 Hz · 2 detik</p>
             <label>Berikutnya · 10 Hz <output id="next-score"></output></label>
             <meter id="next-meter" min="0" max="1"></meter>
             <label>Pilih · 12 Hz <output id="select-score"></output></label>
             <meter id="select-meter" min="0" max="1"></meter>
             <div id="profile" hidden>
               <button id="calibrate">Kalibrasi sintetis</button>
+              <button id="personal">Kalibrasi per orang</button>
               <p class="help" id="metrics"></p>
             </div>
           </section>

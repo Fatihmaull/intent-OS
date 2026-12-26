@@ -1,12 +1,33 @@
 """Reconcile committed commands by their exact AO conversation identity."""
 
+import queue
 import threading
 import uuid
 from http.client import HTTPException
 
-from .ao import AOError
+from .ao import AOError, ResultUnavailable
 
 NETWORK_ERRORS = (OSError, HTTPException, AOError, ValueError, KeyError)
+UNREAD = "hasil belum terbaca"
+
+
+def collect(lab, session):
+    """Read a finished builder's result. A failure stays with this session, not the hub."""
+    previous = session["revision"]
+    session["revision"] += 1
+    try:
+        # Every reconnect retries, so only the first read waits for AO to settle.
+        lab.read_result(session, retry=session["status"] == UNREAD)
+    except ResultUnavailable:
+        session.update(
+            revision=previous,
+            status=UNREAD,
+            finding="Pekerjaan selesai, tetapi hasilnya belum dapat dibaca dari AO. "
+            "Pilih Sambung ulang untuk mencoba lagi.",
+        )
+    else:
+        session["status"] = "selesai"
+        session.pop("finding", None)
 
 
 def recover(lab, state, action, target, event_id):
@@ -43,6 +64,12 @@ def recover(lab, state, action, target, event_id):
     turn = next((t for t in snapshot["turns"] if t["id"] == old["ao_turn"]), None)
     if not turn:
         return False
+    ended = turn["state"] in ("completed", "failed", "cancelled", "interrupted")
+    if action in ("stop", "advance") and ended and turn["state"] != "completed":
+        # The turn is over, so there is nothing left to wait for; refresh reports how it ended.
+        current.clear()
+        current.update(old)
+        return True
     if action == "stop":
         if turn["state"] == "completed":
             current.clear()
@@ -50,7 +77,7 @@ def recover(lab, state, action, target, event_id):
             refresh(lab, target)
             current["finding"] = "Turn selesai sebelum penghentian terverifikasi."
             return True
-        return turn["state"] in ("cancelled", "interrupted")
+        return False
     if action == "ask":
         pending = lab.approvals(old)
         if len(pending) != 1:
@@ -59,7 +86,8 @@ def recover(lab, state, action, target, event_id):
         return True
     if action == "advance" and turn["state"] == "completed":
         if current["role"] == "builder":
-            lab.read_result(current)
+            current["revision"] = old["revision"]
+            collect(lab, current)
         return True
     if action in ("allow", "deny"):
         resolved = any(
@@ -69,7 +97,8 @@ def recover(lab, state, action, target, event_id):
             and x.get("detail", {}).get("decision") == ("allow" if action == "allow" else "reject")
             for x in snapshot.get("activities", [])
         )
-        if resolved and turn["state"] == ("running" if action == "allow" else "completed"):
+        # An allowed turn may have finished before the hub looked again.
+        if resolved and (ended or action == "allow"):
             current.pop("permission", None)
             if action == "deny":
                 current["status"] = "izin ditolak"
@@ -77,9 +106,12 @@ def recover(lab, state, action, target, event_id):
     return False
 
 
-def refresh(lab, state):
+def refresh(lab, state, full=True):
+    """Update sessions from AO. Events only need sessions whose turn can still change."""
     for session in state["sessions"]:
         if "worker" not in session:
+            continue
+        if not full and session["status"] not in ("berjalan", "menunggu izin"):
             continue
         snap = lab.ao.conversation(session["worker"])
         turn = next((t for t in snap["turns"] if t["id"] == session["ao_turn"]), None)
@@ -92,7 +124,7 @@ def refresh(lab, state):
             session.pop("permission", None)
             if turn.get("errorMessage"):
                 session["finding"] = turn["errorMessage"][:300]
-        elif status == "completed" and session["status"] in ("berjalan", "menunggu izin"):
+        elif status == "completed" and session["status"] in ("berjalan", "menunggu izin", UNREAD):
             session["status"] = "selesai"
             session.pop("request", None)
             if session["role"] == "codex":
@@ -101,14 +133,17 @@ def refresh(lab, state):
                     for m in snap["messages"]
                     if m.get("turnId") == turn["id"] and m["role"] == "assistant"
                 )[:4000]
-                version, patches = lab.ao.workspace(session["worker"])
+                try:
+                    version, patches = lab.ao.workspace(session["worker"])
+                except (AOError, ValueError):
+                    patches = None
+                    session["finding"] += "\nDiff tidak dapat dibaca dari AO."
                 if patches:
                     session.update(
                         ao_diff="\n".join(patches), workspace_version=version, revision=1
                     )
             elif session["role"] == "builder":
-                session["revision"] += 1
-                lab.read_result(session)
+                collect(lab, session)
         elif status == "running":
             permits = [
                 a
@@ -127,6 +162,43 @@ def refresh(lab, state):
                 session["status"] = "berjalan"
                 session.pop("request", None)
                 session.pop("permission", None)
+
+
+def coalesce(source, stop):
+    """Merge events that queued while a snapshot was read; the newest cursor covers them."""
+    items = queue.SimpleQueue()
+
+    def pump():
+        try:
+            for item in source:
+                items.put(item)
+            items.put(None)
+        except Exception as error:
+            items.put(error)
+
+    thread = threading.Thread(target=pump, daemon=True)
+    thread.start()
+    newest = None
+    try:
+        while True:
+            if newest and items.empty():
+                yield newest
+                newest = None
+            item = items.get()
+            if isinstance(item, tuple) and item[0] == "event":
+                newest = max(newest or item, item)
+                continue
+            if newest:
+                yield newest
+                newest = None
+            if item is None:
+                return
+            if isinstance(item, Exception):
+                raise item
+            yield item
+    finally:
+        stop()
+        thread.join()
 
 
 class EventSync:
@@ -151,9 +223,9 @@ class EventSync:
                     return
                 with self.hub.lock:
                     cursor = self.hub.read().get("ao_cursor", 0)
-                for kind, seq in self.hub.lab.ao.events(None if tail else cursor, self.stop):
-                    if self.stop.is_set():
-                        return
+                ao = self.hub.lab.ao
+                events = ao.events(None if tail else cursor, self.stop)
+                for kind, seq in coalesce(events, ao.stop_events):
                     if kind == "reset":
                         tail = True
                         self.hub.sync(0, reset=True)

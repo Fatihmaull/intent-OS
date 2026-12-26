@@ -130,9 +130,33 @@ class StabilityBoundaryTests(unittest.TestCase):
 
     def test_score_thresholds(self):
         from brainhub.signal import decode
-        for a,b,expected in ((.299,.1,'neutral'),(.3,.1,'uncertain'),(.649,.1,'uncertain'),(.65,.1,'next'),(.8,.621,'uncertain'),(.8,.619,'next'),(.8,.62,'next')):
+        for a,b,expected in ((.449,.1,'neutral'),(.45,.1,'uncertain'),(.649,.1,'uncertain'),(.65,.1,'next'),(.8,.621,'uncertain'),(.8,.619,'next'),(.8,.62,'next')):
             with patch('brainhub.signal.correlation',side_effect=[a,b]):
                 self.assertEqual(decode(fixture('next'))[0],expected)
+
+    def test_bandpass_keeps_targets_and_removes_drift(self):
+        import math
+        from brainhub.signal import bandpass
+        def gain(hz):
+            wave=[math.sin(math.tau*hz*i/RATE) for i in range(2000)]
+            return math.sqrt(sum(v*v for v in bandpass(wave)[1000:])/sum(v*v for v in wave[1000:]))
+        for hz in (10,12,20,24):self.assertAlmostEqual(gain(hz),1,delta=.05)
+        for hz,limit in ((1,.01),(3,.05),(60,.25)):self.assertLess(gain(hz),limit)
+
+    def test_filter_recovers_target_under_slow_drift(self):
+        import math
+        from brainhub.signal import decode
+        for label in ('next','select','neutral'):
+            for seed in range(10):
+                rows=[(i,a+3*math.sin(math.tau*.7*i/RATE),b+3*math.cos(math.tau*1.3*i/RATE)) for i,a,b in fixture(label,f'drift-{label}-{seed}')]
+                self.assertEqual(decode(rows)[0],label)
+
+    def test_profile_from_before_the_filter_is_ignored(self):
+        from brainhub.decoders import CCADecoder
+        profile=calibrate()
+        self.assertTrue(CCADecoder().accepts(profile))
+        del profile['band']
+        self.assertFalse(CCADecoder().accepts(profile))
 
     def test_candidate_change_and_uncertainty_reset_streak(self):
         from brainhub.stream import Window

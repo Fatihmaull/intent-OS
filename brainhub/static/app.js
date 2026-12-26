@@ -95,6 +95,8 @@ function draw(s) {
     el("note").textContent =
       "Status sesi belum terverifikasi. Coba Sambung ulang.";
     el("troubleshoot").open = true;
+  } else if (s.inflight) {
+    el("note").textContent = "Perintah dikirim, menunggu hasil AO…";
   } else if (s.unresolved) {
     el("note").textContent =
       "Hasil AO belum diketahui. Pengiriman dibekukan untuk mencegah tugas ganda. Pilih Sambung ulang untuk mencocokkan status di AO.";
@@ -112,16 +114,31 @@ function draw(s) {
   el("help").textContent = streaming()
     ? "Tahan A atau D sekitar 2,2 detik. Lepaskan sampai netral terdeteksi sebelum memilih lagi. Sinyal berasal dari simulator."
     : originalHelp;
+  if (s.decoder) {
+    el("decoder-title").textContent = s.decoder.label;
+    el("decoder-meta").textContent = s.decoder.meta;
+    const sampleOption = el("source").querySelector('option[value="samples"]');
+    if (sampleOption)
+      sampleOption.textContent =
+        s.decoder.name === "universal-brain"
+          ? "Sampel sintetis · UBM"
+          : "Sampel sintetis · CCA";
+  }
   const profile = s.calibration;
   el("metrics").textContent = profile
     ? profile.correct +
       "/" +
       profile.total +
-      " jendela uji sintetis benar · ambang " +
+      (profile.source === "personal"
+        ? " percobaan benar pada uji silang per orang · ambang "
+        : " jendela uji sintetis benar · ambang ") +
       profile.threshold.toFixed(2) +
       " · margin " +
       profile.margin.toFixed(2)
-    : "30 jendela latih dan 24 jendela uji sintetis.";
+    : s.decoder?.name === "universal-brain"
+      ? "Belum dikalibrasi. Jalankan Kalibrasi sintetis untuk melatih probe linear Universal Brain."
+      : "30 jendela latih dan 24 jendela uji sintetis.";
+  el("personal").hidden = s.decoder?.name !== "cca";
   if (s.stream) drawStream(s.stream);
   for (const label of ["next", "select"]) {
     el(label + "-score").textContent =
@@ -159,8 +176,9 @@ function controls() {
           busy || !online || !!state?.unresolved || !!state?.offline || paused),
     );
   el("source").disabled = busy;
-  el("calibrate").disabled = busy || !online;
-  if (state?.offline || state?.unresolved) el("troubleshoot").open = true;
+  el("calibrate").disabled = el("personal").disabled = busy || !online;
+  if (state?.offline || (state?.unresolved && !state.inflight))
+    el("troubleshoot").open = true;
   el("connection").textContent = online
     ? "● Terhubung lokal"
     : "○ Kontrol terputus";
@@ -228,10 +246,18 @@ let frame = 0,
   misses = 0;
 
 function drawStream(stream) {
+  const names = { select: "Pilih", next: "Berikutnya", neutral: "Netral" };
   el("window").value = stream.fill;
-  el("focus").textContent =
-    { select: "Pilih", next: "Berikutnya", neutral: "Netral" }[stream.focus] ||
-    "Menunggu";
+  el("focus").textContent = names[stream.focus] || "Menunggu";
+  if (stream.recording)
+    el("note").textContent =
+      "Kalibrasi per orang " +
+      stream.recording.trial +
+      "/" +
+      stream.recording.total +
+      " · lihat " +
+      names[stream.recording.cue] +
+      ". Esc membatalkan.";
   el("packet").textContent = stream.samples + " sampel";
   el("health").textContent =
     stream.dropped +
@@ -344,6 +370,10 @@ el("calibrate").onclick = () => {
   resetInput();
   update("/api/calibrate", {});
 };
+el("personal").onclick = () => {
+  resetInput();
+  update("/api/calibrate", { personal: true });
+};
 for (const button of document.querySelectorAll("[data-signal]")) {
   button.addEventListener("pointerdown", (e) => {
     if (streaming() && !paused) {
@@ -432,6 +462,7 @@ async function poll() {
     if (
       stream ||
       result.version !== version ||
+      result.inflight !== state.inflight ||
       result.ao_cursor !== state.ao_cursor
     ) {
       draw(result);

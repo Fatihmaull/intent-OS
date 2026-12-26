@@ -197,6 +197,8 @@ def run_codex(sid, seq, workspace, marker):
 
 
 def serve():
+    # select() cannot see lines that a buffered reader already took, such as a Stop.
+    sys.stdin = open(0, "rb", buffering=0)
     sid = uuid.uuid4().hex
     workspace = None
     root = Path(os.environ["BRAINHUB_LAB_ROOT"]).resolve()

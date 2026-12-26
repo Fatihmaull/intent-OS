@@ -17,6 +17,10 @@ class WorkspaceRefreshing(ValueError):
     """The daemon has not yet published a complete workspace snapshot."""
 
 
+class ResultUnavailable(ValueError):
+    """AO answers, but this one session's finished result cannot be read."""
+
+
 class AO:
     def __init__(self, port):
         self.port = port
@@ -131,8 +135,9 @@ class AO:
             if after is not None:
                 headers["Last-Event-ID"] = str(after)
             conn.request("GET", "/api/v1/events", headers=headers)
-            response = conn.getresponse()
+            # http.client drops conn.sock once a close-delimited response starts.
             self.event_socket = conn.sock
+            response = conn.getresponse()
             if response.status in (400, 409, 410, 416):
                 yield "reset", 0
                 return

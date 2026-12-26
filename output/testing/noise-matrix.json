@@ -78,12 +78,10 @@
     "scenario": "mains-50hz",
     "matrix": {
       "next": {
-        "next": 8,
-        "uncertain": 2
+        "next": 10
       },
       "select": {
-        "select": 9,
-        "uncertain": 1
+        "select": 10
       },
       "neutral": {
         "neutral": 10

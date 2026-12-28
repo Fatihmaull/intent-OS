@@ -349,8 +349,8 @@ class BrainHubController {
       return;
     }
     for (const [id, hz] of [
-      ["left", 10],
-      ["right", 12],
+      ["left", 13],
+      ["right", 15],
     ] as const) {
       const canvas = document.getElementById(id) as HTMLCanvasElement | null;
       const ctx = canvas?.getContext("2d");

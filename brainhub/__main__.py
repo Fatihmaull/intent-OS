@@ -198,7 +198,7 @@ def main():
         if args.codex:
             mode += " + Codex CLI"
         print(
-            f"Brainmaxxing · http://127.0.0.1:{server.server_port} · {mode} · {decoder.label}",
+            f"b'OS · http://127.0.0.1:{server.server_port} · {mode} · {decoder.label}",
             flush=True,
         )
         try:

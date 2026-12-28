@@ -196,10 +196,10 @@ function SidebarContent({
             </span>
             <div className="min-w-0">
               <div className="truncate text-[14px]/[17px] font-semibold tracking-[-0.015em] text-neutral-900">
-                Brainmaxxing
+                b&apos;OS
               </div>
               <div className="truncate text-[11.5px]/[15px] text-neutral-600">
-                Pilot buku transaksi
+                Brain Operating System
               </div>
             </div>
           </div>
@@ -973,10 +973,10 @@ export default function BrainApp() {
                       hidden={!snap.visualOpen}
                       className="mt-3 flex items-center justify-evenly rounded-[var(--rb-r-sm,6px)] bg-neutral-950 px-3 py-3 font-mono text-[12px] text-neutral-100"
                     >
-                      <span>10 Hz</span>
+                      <span>13 Hz</span>
                       <canvas width={54} height={54} id="left" />
                       <canvas width={54} height={54} id="right" />
-                      <span>12 Hz</span>
+                      <span>15 Hz</span>
                     </div>
                   </section>
 
@@ -1057,7 +1057,7 @@ export default function BrainApp() {
                       </summary>
                       <div className="pb-3 pt-1">
                         <p className="text-[13px]/[19px] text-neutral-600">
-                          Dua titik berdenyut pada 10 dan 12 Hz selama maksimal
+                          Dua titik berdenyut pada 13 dan 15 Hz selama maksimal
                           15 detik. Hindari bila sensitif terhadap kilatan.
                           Tekan Esc untuk berhenti.
                         </p>
@@ -1193,7 +1193,7 @@ export default function BrainApp() {
                     <div className="mt-3 grid grid-cols-1 gap-2.5">
                       <div>
                         <label className="flex items-center justify-between text-[12.5px]/[16px] text-neutral-700">
-                          <span>Berikutnya · 10 Hz</span>
+                          <span>Berikutnya · 13 Hz</span>
                           <output
                             id="next-score"
                             className="font-mono font-semibold tabular-nums text-neutral-900"
@@ -1214,7 +1214,7 @@ export default function BrainApp() {
 
                       <div>
                         <label className="flex items-center justify-between text-[12.5px]/[16px] text-neutral-700">
-                          <span>Pilih · 12 Hz</span>
+                          <span>Pilih · 15 Hz</span>
                           <output
                             id="select-score"
                             className="font-mono font-semibold tabular-nums text-neutral-900"
